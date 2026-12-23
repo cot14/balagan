@@ -1,0 +1,48 @@
+name: Publish Balagan
+run-name: Balagan ${{ inputs.digest }}
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        type: choice
+        options: [site-a.zip, site-b.zip]
+        required: true
+      digest:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download verified static site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ inputs.file }}
+          SHA: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$FILE" =~ ^site-[ab]\.zip$ && "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          gh release download pages-site --repo "$GITHUB_REPOSITORY" --pattern "$FILE"
+          echo "$SHA  $FILE" | sha256sum --check
+          unzip -q "$FILE" -d site
+          test -s site/index.html && test -s site/replays.js && test -s site/teams/0.js
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
